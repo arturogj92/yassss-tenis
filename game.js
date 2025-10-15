@@ -102,7 +102,8 @@ const ball = {
     isServe: false, // Si es true, es un saque activo
     hasBouncedOnce: false, // Para verificar el primer bote del saque
     bounces: 0, // Contador de botes en el mismo campo
-    lastBounceSide: null // 'player' o 'computer' - en qué campo botó
+    lastBounceSide: null, // 'player' o 'computer' - en qué campo botó
+    framesSinceLastBounce: 0 // Frames desde el último bote válido
 };
 
 // Controls
@@ -268,8 +269,8 @@ function updateComputer() {
 
     const dist = Math.sqrt((ball.x - computer.x) ** 2 + (ball.y - computer.y) ** 2);
 
-    // PREDICCIÓN DE TRAYECTORIA: Simular dónde va a botar la pelota
-    if (ball.active && ball.speedY < 0 && ball.y < 300) {
+    // PREDICCIÓN DE TRAYECTORIA: Solo dejar pasar bolas que CLARAMENTE van muy fuera
+    if (ball.active && ball.y < 300 && ball.height > 0) {
         // Copiar estado actual de la bola
         let simX = ball.x;
         let simY = ball.y;
@@ -278,10 +279,12 @@ function updateComputer() {
         let simHeight = ball.height;
         let simVelocityY = ball.velocityY;
 
-        // Simular física hasta el primer bote (máximo 200 frames)
+        // Simular física hasta el primer bote (máximo 150 frames)
         let bounceX = simX;
         let bounceY = simY;
-        for (let i = 0; i < 200; i++) {
+        let foundBounce = false;
+
+        for (let i = 0; i < 150; i++) {
             simX += simSpeedX;
             simY += simSpeedY;
             simVelocityY += ball.gravity;
@@ -291,26 +294,29 @@ function updateComputer() {
             if (simHeight <= 0) {
                 bounceX = simX;
                 bounceY = simY;
+                foundBounce = true;
                 break;
             }
         }
 
-        // Verificar si el bote va a ser fuera del campo verde
-        const willBounceOutOfBounds = bounceX < courtBounds.left ||
-                                       bounceX > courtBounds.right ||
-                                       bounceY < courtBounds.top ||
-                                       bounceY > courtBounds.bottom;
+        // Solo dejar pasar si está MUY fuera (margen de 30px)
+        if (foundBounce) {
+            const veryOutOfBounds = bounceX < courtBounds.left - 30 ||
+                                    bounceX > courtBounds.right + 30 ||
+                                    bounceY < courtBounds.top - 30 ||
+                                    bounceY > courtBounds.bottom + 30;
 
-        if (willBounceOutOfBounds) {
-            // La bola va a caer fuera - NO intentar golpearla, dejar pasar
-            console.log(`Computer predice fuera en (${Math.round(bounceX)}, ${Math.round(bounceY)}) - deja pasar`);
-            computer.x = Math.max(200, Math.min(computer.x, 600));
-            return;
+            if (veryOutOfBounds) {
+                // CLARAMENTE fuera - dejar pasar
+                console.log(`Computer predice MUY fuera en (${Math.round(bounceX)}, ${Math.round(bounceY)}) - deja pasar`);
+                computer.x = Math.max(200, Math.min(computer.x, 600));
+                return;
+            }
         }
     }
 
-    // Golpear cuando la pelota esté cerca y viniendo hacia el computer
-    if (dist < 50 && ball.speedY < 0 && ball.y < 250 && computer.state === 'idle') {
+    // Golpear cuando la pelota esté cerca y en el campo del computer
+    if (dist < 50 && ball.y < 250 && ball.height < 50 && computer.state === 'idle') {
         computer.state = 'hitting';
         computer.animCounter = 0;
         computer.animFrame = 0;
@@ -326,6 +332,7 @@ function updateComputer() {
         // Resetear contador de botes al golpear
         ball.bounces = 0;
         ball.lastBounceSide = null;
+        ball.framesSinceLastBounce = 0;
     }
 
     if (computer.state === 'hitting') {
@@ -357,6 +364,9 @@ function updateBall() {
     ball.y += ball.speedY;
     ball.velocityY += ball.gravity;
     ball.height -= ball.velocityY;
+
+    // Incrementar contador de frames desde el último bote
+    ball.framesSinceLastBounce++;
 
     // DETECCIÓN TEMPRANA: Si la pelota está muy fuera de los límites (incluso en el aire)
     const wayOutOfBounds = ball.x < courtBounds.left - 50 ||
@@ -430,27 +440,39 @@ function updateBall() {
             return;
         }
 
-        // REGLA DE DOBLE BOTE: Si bota 2 veces en el mismo campo sin ser golpeada = punto
-        if (ball.lastBounceSide === currentSide) {
-            ball.bounces++;
-            console.log(`Bote ${ball.bounces} en campo ${currentSide}`);
+        // REGLA DE DOBLE BOTE: Solo contar si ha pasado tiempo suficiente (60 frames = 1 segundo)
+        // Esto evita contar "micro-botes" y da tiempo al jugador para reaccionar
+        const MIN_FRAMES_BETWEEN_BOUNCES = 60;
 
-            if (ball.bounces >= 2) {
-                // Doble bote en el mismo campo - punto para el contrario
-                console.log('DOBLE BOTE - Punto!');
-                if (currentSide === 'player') {
-                    awardPoint('computer'); // Botó 2 veces en campo del jugador
-                } else {
-                    awardPoint('player'); // Botó 2 veces en campo del rival
+        if (ball.framesSinceLastBounce >= MIN_FRAMES_BETWEEN_BOUNCES) {
+            // Bote válido - suficiente tiempo ha pasado
+            if (ball.lastBounceSide === currentSide) {
+                ball.bounces++;
+                console.log(`Bote VÁLIDO ${ball.bounces} en campo ${currentSide} (frames desde último bote: ${ball.framesSinceLastBounce})`);
+
+                if (ball.bounces >= 2) {
+                    // Doble bote en el mismo campo - punto para el contrario
+                    console.log('DOBLE BOTE - Punto!');
+                    if (currentSide === 'player') {
+                        awardPoint('computer'); // Botó 2 veces en campo del jugador
+                    } else {
+                        awardPoint('player'); // Botó 2 veces en campo del rival
+                    }
+                    showMessage('punto'); // Mostrar mensaje (esto pausará y resetará después)
+                    return;
                 }
-                showMessage('punto'); // Mostrar mensaje (esto pausará y resetará después)
-                return;
+            } else {
+                // Cambió de campo o es el primer bote
+                console.log(`Primer bote o cambio de campo: ${ball.lastBounceSide} → ${currentSide} (frames: ${ball.framesSinceLastBounce})`);
+                ball.lastBounceSide = currentSide;
+                ball.bounces = 1;
             }
+
+            // Reset contador de frames después de un bote válido
+            ball.framesSinceLastBounce = 0;
         } else {
-            // Cambió de campo - resetear contador
-            console.log(`Cambió de campo: ${ball.lastBounceSide} → ${currentSide}`);
-            ball.lastBounceSide = currentSide;
-            ball.bounces = 1;
+            // Bote muy rápido - ignorar (micro-bote)
+            console.log(`Micro-bote ignorado en ${currentSide} (solo ${ball.framesSinceLastBounce} frames, necesita ${MIN_FRAMES_BETWEEN_BOUNCES})`);
         }
     }
 }
@@ -472,6 +494,7 @@ function hitBall(entity) {
         // Resetear contador de botes al golpear
         ball.bounces = 0;
         ball.lastBounceSide = null;
+        ball.framesSinceLastBounce = 0;
     }
 }
 
@@ -498,6 +521,10 @@ function awardPoint(winner) {
             game.comPoints = 0;
         }
     }
+
+    // Resetear faltas cuando se gana un punto completo
+    game.serveFaults = 0;
+
     updateScore();
 }
 
@@ -521,6 +548,11 @@ function resetBall() {
     ball.hasBouncedOnce = false;
     ball.bounces = 0;
     ball.lastBounceSide = null;
+    ball.framesSinceLastBounce = 0;
+
+    // IMPORTANTE: NO resetear faltas aquí si es solo primera falta
+    // Las faltas solo se resetean cuando se gana/pierde el punto completo
+    // o cuando se hace un saque exitoso
 
     // Alternar lado del saque para el próximo punto
     game.serveFromRight = !game.serveFromRight;
@@ -589,15 +621,9 @@ function updateScore() {
 // Draw score on canvas - estilo NES Tennis
 function drawScore() {
     const boxX = 20;
-    const boxY = 60; // Más abajo para dejar espacio arriba
-    const boxWidth = 120;
+    const boxY = 60;
+    const boxWidth = 160; // Más ancho para los puntos
     const boxHeight = 80;
-
-    // VISUALIZADOR DE PUNTOS EN TIEMPO REAL con guión
-    ctx.fillStyle = '#000000';
-    ctx.font = 'bold 20px "Courier New", monospace';
-    const pointDisplay = `${game.comPoints} - ${game.playerPoints}`;
-    ctx.fillText(pointDisplay, boxX + 5, boxY - 10);
 
     // Recuadro blanco de fondo
     ctx.fillStyle = '#ffffff';
@@ -610,15 +636,15 @@ function drawScore() {
 
     // Texto negro dentro del recuadro
     ctx.fillStyle = '#000000';
-    ctx.font = 'bold 18px "Courier New", monospace';
+    ctx.font = 'bold 16px "Courier New", monospace';
 
-    // COM
-    ctx.fillText('Com', boxX + 15, boxY + 25);
-    ctx.fillText(String(game.comGames), boxX + 85, boxY + 25);
+    // COM - Games (Puntos)
+    ctx.fillText('Com', boxX + 10, boxY + 25);
+    ctx.fillText(`${game.comGames} (${game.comPoints})`, boxX + 60, boxY + 25);
 
-    // YOU
-    ctx.fillText('You', boxX + 15, boxY + 55);
-    ctx.fillText(String(game.playerGames), boxX + 85, boxY + 55);
+    // YOU - Games (Puntos)
+    ctx.fillText('You', boxX + 10, boxY + 55);
+    ctx.fillText(`${game.playerGames} (${game.playerPoints})`, boxX + 60, boxY + 55);
 }
 
 // Draw power meter (medidor de fuerza del saque)
