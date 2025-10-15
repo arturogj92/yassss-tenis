@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YASSSS TENNIS - NES Style</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="game-container">
+        <div class="title">YASSSS TENNIS</div>
+        <canvas id="gameCanvas" width="800" height="600"></canvas>
+        <div class="controls">
+            <p><strong>Controles:</strong></p>
+            <p>⬅️ ➡️ - Mover izquierda/derecha</p>
+            <p>⬆️ ⬇️ - Mover arriba/abajo</p>
+            <p>ESPACIO - Golpear pelota</p>
+        </div>
+        <div class="score">
+            <div class="player-score">
+                <span>TÚ: <span id="playerScore">0 (0)</span></span>
+            </div>
+            <div class="com-score">
+                <span>COM: <span id="comScore">0 (0)</span></span>
+            </div>
+        </div>
+        <div class="controls">
+            <p style="font-size: 12px; color: #00d4ff;">
+                Games (Puntos) - 0, 15, 30, 40 = Game
+            </p>
+        </div>
+    </div>
+    <script src="game.js"></script>
+</body>
+</html>
